@@ -14,9 +14,10 @@ right-click `MusePrime.app` and choose **Open**.
 
 ## Clean + redesign build
 
-`remove-telemetry-update.py` strips telemetry recording/flushing, diagnostic
-upload, and the GitHub update check/install from the pinned upstream source
-before building. `redesign.py` applies the Emerald & Champagne design layer
+`remove-telemetry-update.py` strips telemetry recording/flushing and diagnostic
+upload from the pinned upstream source before building, and repoints the
+in-app updater from the developer repo to this repo, so updates install
+directly from here (workflow publishes `latest.json` + `.app.tar.gz`). `redesign.py` applies the Emerald & Champagne design layer
 (deep emerald + champagne gold, warm porcelain / green-black themes),
 inspired by the design systems in GitHub's awesome-design lists
 (Apple HIG, Radix, Primer, Carbon). Both scripts assert every edit, so the

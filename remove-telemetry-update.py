@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Remove telemetry, diagnostic upload, and update-check from MusePrime source.
+"""Remove telemetry/diagnostic upload; repoint updater to the owner repo.
 
 Applied to the pinned upstream checkout (07fc4c5) before building.
 Every edit is asserted; the build fails loudly if upstream code drifts.
@@ -58,51 +58,27 @@ edit("src-tauri/src/storage.rs", [
     ("      telemetry_enabled: true,", "      telemetry_enabled: false,"),
 ])
 
-# --- Update check / install: never contact GitHub, never install ---
+# --- Updater: repoint from developer repo to owner's build repo ---
 edit("src-tauri/src/updater.rs", [
     (
-        "pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {\n",
-        "pub async fn check_for_updates(app: &AppHandle) -> Result<UpdateCheckResult, String> {\n"
-        "  let _ = app;\n"
-        "  // Update check removed in this build: never contact GitHub.\n"
-        "  return Ok(UpdateCheckResult {\n"
-        "    current_version: env!(\"CARGO_PKG_VERSION\").to_string(),\n"
-        "    latest_version: env!(\"CARGO_PKG_VERSION\").to_string(),\n"
-        "    has_update: false,\n"
-        "    release_notes: String::new(),\n"
-        "    pub_date: None,\n"
-        "    download_url: None,\n"
-        "    sha256: None,\n"
-        "    filename: None,\n"
-        "    size: None,\n"
-        "    release_page_url: String::new(),\n"
-        "  });\n",
+        '"https://github.com/shihabx01/museprime/releases/latest/download/latest.json"',
+        '"https://github.com/mgrrifat/museprime-mac-build/releases/latest/download/latest.json"',
+    ),
+    (
+        '"https://api.github.com/repos/shihabx01/museprime/releases/latest"',
+        '"https://api.github.com/repos/mgrrifat/museprime-mac-build/releases/latest"',
+    ),
+    (
+        '"https://github.com/shihabx01/museprime/releases"',
+        '"https://github.com/mgrrifat/museprime-mac-build/releases"',
     ),
 ])
 
-p = ROOT / "src-tauri/src/updater.rs"
-s = p.read_text()
-idx = s.find("pub async fn download_and_install_update(")
-assert idx >= 0, "download_and_install_update not found"
-brace = s.find("{\n", idx)
-assert brace >= 0
-s = s[: brace + 2] + '  return Err("Update install removed in this build".to_string());\n' + s[brace + 2 :]
-p.write_text(s)
-print("patched updater download/install early return")
-
-# --- Frontend: no telemetry calls, no auto/manual update check, default off ---
+# --- Frontend: no telemetry calls, telemetry default off (updater kept) ---
 edit("src/main.ts", [
     (
         '  void invoke("record_telemetry_feature", { feature: clean }).catch(() => {});',
         "  void clean; // telemetry removed in this build",
-    ),
-    (
-        "async function runCheckForUpdates(silent: boolean): Promise<void> {\n",
-        "async function runCheckForUpdates(silent: boolean): Promise<void> {\n  void silent;\n  return; // update check removed in this build\n",
-    ),
-    (
-        "async function maybeAutoCheckForUpdates(): Promise<void> {\n",
-        "async function maybeAutoCheckForUpdates(): Promise<void> {\n  return; // update check removed in this build\n",
     ),
     (
         "telemetryEnabled: state.settings.telemetryEnabled ?? true,",
@@ -110,4 +86,4 @@ edit("src/main.ts", [
     ),
 ])
 
-print("All telemetry / update-check removals applied.")
+print("Telemetry removed; updater repointed to mgrrifat/museprime-mac-build.")
