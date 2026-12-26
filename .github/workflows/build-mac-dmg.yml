@@ -22,6 +22,18 @@ jobs:
           path: museprime
           persist-credentials: false
 
+      - name: Check out build tools (patch scripts)
+        uses: actions/checkout@v4
+        with:
+          path: build-tools
+          persist-credentials: false
+
+      - name: Remove telemetry + update-check, apply redesign
+        working-directory: museprime
+        run: |
+          python3 ../build-tools/remove-telemetry-update.py
+          python3 ../build-tools/redesign.py
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -78,7 +90,7 @@ jobs:
           echo "Built DMG: $DMG"
           echo "Built APP: $APP"
           mkdir -p ../out
-          OUT="MusePrime_${VER}_aarch64.dmg"
+          OUT="MusePrime_${VER}_aarch64_clean.dmg"
           cp "$DMG" "../out/$OUT" || exit 1
           (cd ../out && shasum -a 256 "$OUT" > "$OUT.sha256" && cat "$OUT.sha256" && ls -lh)
           hdiutil verify "$DMG" || echo "::warning::hdiutil verify reported a problem"
@@ -107,10 +119,10 @@ jobs:
           FILE: ${{ steps.stage.outputs.file }}
         run: |
           set -euo pipefail
-          TAG="macos-dmg-v${VER}"
-          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
+          TAG="macos-dmg-v${VER}-clean"
+          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b with telemetry, diagnostic upload and update-check removed, plus Emerald & Champagne redesign. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --title "MusePrime ${VER} macOS DMG (arm64)" --notes "$NOTES"
+            gh release create "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --title "MusePrime ${VER} macOS DMG (arm64, clean + redesign)" --notes "$NOTES"
           fi
