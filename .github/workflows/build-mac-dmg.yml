@@ -28,7 +28,7 @@ jobs:
           path: build-tools
           persist-credentials: false
 
-      - name: Remove telemetry + update-check, apply redesign
+      - name: Remove telemetry, repoint updater to owner repo, apply redesign
         working-directory: museprime
         run: |
           python3 ../build-tools/remove-telemetry-update.py
@@ -93,6 +93,36 @@ jobs:
           OUT="MusePrime_${VER}_aarch64_clean.dmg"
           cp "$DMG" "../out/$OUT" || exit 1
           (cd ../out && shasum -a 256 "$OUT" > "$OUT.sha256" && cat "$OUT.sha256" && ls -lh)
+          if [ -n "$APP" ]; then
+            TAR="MusePrime_${VER}_aarch64.app.tar.gz"
+            tar -czf "../out/$TAR" -C "$(dirname "$APP")" "$(basename "$APP")"
+            TAR_SHA=$(shasum -a 256 "../out/$TAR" | awk '{print $1}')
+            TAR_SIZE=$(stat -f%z "../out/$TAR")
+            TAG="macos-dmg-v${VER}-clean"
+            python3 - "$VER" "$TAG" "$TAR" "$TAR_SHA" "$TAR_SIZE" <<'PYEOF'
+          import json, sys, datetime
+          ver, tag, tar, sha, size = sys.argv[1:6]
+          manifest = {
+              "version": ver,
+              "notes": "Clean build: telemetry removed, updater via owner GitHub repo, Emerald & Champagne redesign.",
+              "pub_date": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "release_page_url": f"https://github.com/mgrrifat/museprime-mac-build/releases/tag/{tag}",
+              "platforms": {
+                  "macos": {
+                      "url": f"https://github.com/mgrrifat/museprime-mac-build/releases/download/{tag}/{tar}",
+                      "sha256": sha,
+                      "filename": tar,
+                      "size": int(size),
+                  }
+              },
+          }
+          open("../out/latest.json", "w").write(json.dumps(manifest, indent=2))
+          print(json.dumps(manifest, indent=2))
+          PYEOF
+            ls -lh ../out
+          else
+            echo "::error::No .app bundle found for update package"; exit 1
+          fi
           hdiutil verify "$DMG" || echo "::warning::hdiutil verify reported a problem"
           if [ -n "$APP" ]; then
             ls -la "$APP/Contents/MacOS/" || true
@@ -110,6 +140,8 @@ jobs:
           path: |
             out/*.dmg
             out/*.sha256
+            out/*.app.tar.gz
+            out/latest.json
           if-no-files-found: error
 
       - name: Publish DMG as a release on this build repo
@@ -120,9 +152,9 @@ jobs:
         run: |
           set -euo pipefail
           TAG="macos-dmg-v${VER}-clean"
-          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b with telemetry, diagnostic upload and update-check removed, plus Emerald & Champagne redesign. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
+          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b with telemetry and diagnostic upload removed, updater repointed to this repo for in-app updates, plus Emerald & Champagne redesign. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --title "MusePrime ${VER} macOS DMG (arm64, clean + redesign)" --notes "$NOTES"
+            gh release create "$TAG" out/* --repo "$GITHUB_REPOSITORY" --title "MusePrime ${VER} macOS DMG (arm64, clean + redesign)" --notes "$NOTES"
           fi
