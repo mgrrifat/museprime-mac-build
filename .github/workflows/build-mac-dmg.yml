@@ -1,0 +1,110 @@
+name: Build MusePrime macOS DMG (Apple Silicon)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: macOS arm64 DMG
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out MusePrime source (pinned commit)
+        uses: actions/checkout@v4
+        with:
+          repository: shihabx01/museprime
+          ref: 07fc4c59404a2217ce2239d2cf151775bcc84d6b
+          path: museprime
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: museprime/package-lock.json
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: museprime/src-tauri -> target
+
+      - name: Add macOS bundle config (sing-box sidecar + ad-hoc signing)
+        working-directory: museprime
+        run: |
+          cat > src-tauri/tauri.macos.conf.json <<'EOF'
+          {
+            "bundle": {
+              "externalBin": ["binaries/sing-box"],
+              "macOS": {
+                "minimumSystemVersion": "14.0",
+                "signingIdentity": "-"
+              }
+            }
+          }
+          EOF
+          cat src-tauri/tauri.macos.conf.json
+
+      - name: Install frontend dependencies
+        working-directory: museprime
+        run: npm ci
+
+      - name: Fetch sing-box sidecar (darwin arm64)
+        working-directory: museprime
+        run: node scripts/fetch-sing-box.mjs --targets aarch64-apple-darwin
+
+      - name: Build MusePrime DMG (Tauri, aarch64-apple-darwin)
+        working-directory: museprime
+        run: npm run tauri -- build --target aarch64-apple-darwin --bundles dmg --config src-tauri/tauri.macos.conf.json --ci
+
+      - name: Verify and stage DMG
+        id: stage
+        working-directory: museprime
+        run: |
+          set -euo pipefail
+          VER=$(node -p "require('./package.json').version")
+          DMG=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
+          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/MusePrime.app"
+          if [ -z "$DMG" ]; then echo "::error::No DMG produced"; find src-tauri/target -name '*.dmg'; exit 1; fi
+          echo "Built DMG: $DMG"
+          hdiutil verify "$DMG"
+          file "$APP/Contents/MacOS/museprime"
+          codesign -dv "$APP" 2>&1 | head -5 || true
+          ls "$APP/Contents/MacOS/"
+          mkdir -p ../out
+          OUT="MusePrime_${VER}_aarch64.dmg"
+          cp "$DMG" "../out/$OUT"
+          (cd ../out && shasum -a 256 "$OUT" > "$OUT.sha256" && cat "$OUT.sha256" && ls -lh)
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: museprime-macos-arm64-dmg
+          path: |
+            out/*.dmg
+            out/*.sha256
+          if-no-files-found: error
+
+      - name: Publish DMG as a release on this build repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VER: ${{ steps.stage.outputs.version }}
+          FILE: ${{ steps.stage.outputs.file }}
+        run: |
+          set -euo pipefail
+          TAG="macos-dmg-v${VER}"
+          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "out/$FILE" "out/$FILE.sha256" --repo "$GITHUB_REPOSITORY" --title "MusePrime ${VER} macOS DMG (arm64)" --notes "$NOTES"
+          fi
