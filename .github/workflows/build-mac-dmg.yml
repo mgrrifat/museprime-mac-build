@@ -14,25 +14,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 60
     steps:
-      - name: Check out MusePrime source (pinned commit)
+      - name: Check out MusePrime source (owner fork, clean-mac branch)
         uses: actions/checkout@v4
         with:
-          repository: shihabx01/museprime
-          ref: 07fc4c59404a2217ce2239d2cf151775bcc84d6b
+          repository: mgrrifat/museprime
+          ref: clean-mac
           path: museprime
           persist-credentials: false
-
-      - name: Check out build tools (patch scripts)
-        uses: actions/checkout@v4
-        with:
-          path: build-tools
-          persist-credentials: false
-
-      - name: Remove telemetry, repoint updater to owner repo, apply redesign
-        working-directory: museprime
-        run: |
-          python3 ../build-tools/remove-telemetry-update.py
-          python3 ../build-tools/redesign.py
 
       - uses: actions/setup-node@v4
         with:
@@ -152,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           TAG="macos-dmg-v${VER}-clean"
-          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from shihabx01/museprime@07fc4c59404a2217ce2239d2cf151775bcc84d6b with telemetry and diagnostic upload removed, updater repointed to this repo for in-app updates, plus Emerald & Champagne redesign. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
+          NOTES="MusePrime ${VER} macOS Apple Silicon (arm64) DMG, built from mgrrifat/museprime@clean-mac (fork of shihabx01/museprime) with telemetry and diagnostic upload removed, updater repointed to this repo for in-app updates, plus Emerald & Champagne redesign. Ad-hoc signed, not notarized: on first launch right-click the app and choose Open, or remove quarantine. Requires macOS 14+."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
           else
