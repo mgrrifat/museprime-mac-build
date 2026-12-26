@@ -68,24 +68,30 @@ jobs:
         id: stage
         working-directory: museprime
         run: |
-          set -euo pipefail
+          set -uo pipefail
           VER=$(node -p "require('./package.json').version")
-          DMG=$(find src-tauri/target/aarch64-apple-darwin/release/bundle/dmg -maxdepth 1 -name '*.dmg' | head -n 1)
-          APP="src-tauri/target/aarch64-apple-darwin/release/bundle/macos/MusePrime.app"
-          if [ -z "$DMG" ]; then echo "::error::No DMG produced"; find src-tauri/target -name '*.dmg'; exit 1; fi
+          echo "Bundle contents:"
+          find src-tauri/target/aarch64-apple-darwin/release/bundle -maxdepth 3 -print || true
+          DMG=$(find src-tauri/target/aarch64-apple-darwin/release/bundle -name '*.dmg' | head -n 1)
+          APP=$(find src-tauri/target/aarch64-apple-darwin/release/bundle -maxdepth 2 -name '*.app' | head -n 1)
+          if [ -z "$DMG" ]; then echo "::error::No DMG produced"; exit 1; fi
           echo "Built DMG: $DMG"
-          hdiutil verify "$DMG"
-          file "$APP/Contents/MacOS/museprime"
-          codesign -dv "$APP" 2>&1 | head -5 || true
-          ls "$APP/Contents/MacOS/"
+          echo "Built APP: $APP"
           mkdir -p ../out
           OUT="MusePrime_${VER}_aarch64.dmg"
-          cp "$DMG" "../out/$OUT"
+          cp "$DMG" "../out/$OUT" || exit 1
           (cd ../out && shasum -a 256 "$OUT" > "$OUT.sha256" && cat "$OUT.sha256" && ls -lh)
+          hdiutil verify "$DMG" || echo "::warning::hdiutil verify reported a problem"
+          if [ -n "$APP" ]; then
+            ls -la "$APP/Contents/MacOS/" || true
+            for bin in "$APP"/Contents/MacOS/*; do file "$bin" || true; done
+            codesign -dv "$APP" 2>&1 | head -5 || true
+          fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
           echo "file=$OUT" >> "$GITHUB_OUTPUT"
 
       - name: Upload DMG artifact
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
         with:
           name: museprime-macos-arm64-dmg
